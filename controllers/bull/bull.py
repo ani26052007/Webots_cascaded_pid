@@ -21,11 +21,12 @@ class LowPassFilter:
 
 # ---------------- IMPROVED PID CLASS ----------------
 class PID:
-    def __init__(self, kp, ki, kd, output_limits=None, integrator_limits=None, 
+    def __init__(self, kp, ki, kd,beta = None, output_limits=None, integrator_limits=None, 
                  derivative_on_measurement=False):
         self.kp = kp
         self.ki = ki
         self.kd = kd
+        self.beta = beta
         self.output_limits = output_limits
         self.integrator_limits = integrator_limits
         self.derivative_on_measurement = derivative_on_measurement
@@ -35,7 +36,7 @@ class PID:
         self.prev_measurement = None
         
         # Derivative filter to reduce noise amplification
-        self.d_filter = LowPassFilter(alpha=0.5)
+        self.d_filter = LowPassFilter(self.beta)
 
     def update(self, error, dt, measurement=None):
         # Proportional term
@@ -187,22 +188,41 @@ yaw_filter = LowPassFilter(alpha=0.3)
 # 1. INNER RATE LOOP - Keep your working gains
 RATE_LIMITS = (-100, 100)
 INT_LIMITS = (-5, 5)
-pid_roll_rate  = PID(-0.5, -0.05, -0.15, RATE_LIMITS, INT_LIMITS)
-pid_pitch_rate = PID(-0.5, -0.05, -0.15, RATE_LIMITS, INT_LIMITS)
-pid_yaw_rate   = PID(0.4, 0.02, 0.1, RATE_LIMITS, INT_LIMITS)
+pid_roll_rate  = PID(-1.5, -0.05, -0.15,0.3, RATE_LIMITS, INT_LIMITS)
+pid_pitch_rate = PID(-1.5, -0.05, -0.15,0.3, RATE_LIMITS, INT_LIMITS)
+pid_yaw_rate   = PID(0.8, 0.02, 0.1,0.3, RATE_LIMITS, INT_LIMITS)
 
-# 2. OUTER ATTITUDE LOOP - CONSERVATIVE GAINS + DERIVATIVE ON MEASUREMENT
-# Start with very conservative gains and build up
-KP_ATT = 1.5   # Start low
-KI_ATT = 0.05   # Minimal integral
-KD_ATT = 0.8    # Moderate damping (was 2.0 - too high!)
+# 2. ATTITUDE LOOP 
+# CONSERVATIVE STARTING POINT:
+pid_att_roll  = PID(
+    kp=1.5,              # Increased for faster response
+    ki=0.3,              # Small integral to eliminate steady-state error
+    kd=0.6,              # Increased damping to prevent overshoot
+    beta = 0.5,
+    output_limits=(-0.8, 0.8),  # Slightly higher rate commands
+    integrator_limits=(-0.2, 0.2),  # Prevent integral windup
+    derivative_on_measurement=False
+)
 
-# KEY: Use derivative_on_measurement=True to avoid derivative kick
-pid_att_roll  = PID(0.1, 0.2, 1.2, (-6, 6), 
-                    derivative_on_measurement=True)
-pid_att_pitch = PID(1.5, 0.2, KD_ATT, (-6, 6), 
-                    derivative_on_measurement=True)
-pid_att_yaw   = PID(1.0, 0.02, 0.05, (-3, 3))
+pid_att_pitch = PID(
+    kp=5,          # more restoring torque
+    ki=0.1,
+    kd=0.2,          # less damping
+    beta = 0.7,
+    output_limits=(-0.8, 0.8),
+    integrator_limits=(-0.2, 0.2),
+    derivative_on_measurement=True
+)
+
+pid_att_yaw = PID(
+    kp=3,              # Increased for better yaw tracking
+    ki=0.05,              # Small integral for yaw drift
+    kd=1.2,             # More damping for yaw
+    beta = 0.6,
+    output_limits=(-0.5, 0.5),
+    integrator_limits=(-0.1, 0.1),
+    derivative_on_measurement=True
+)
 
 # ---------------- CONSTANTS ----------------
 TARGET_ALTITUDE = 1.0
@@ -217,17 +237,16 @@ MOTOR_DIRECTIONS = np.array([1, -1, -1, 1])
 
 plotter = AttitudePlot(dt)
 prev_z = 0.0
-target_yaw = 0.0
+
 
 # ---------------- MAIN LOOP ----------------
 print("Starting flight simulation with improved PID...")
-print("Test: 10° roll command from t=2s to t=10s")
 print("Using derivative-on-measurement to prevent derivative kick")
 print("=" * 60)
 
 try:
     while robot.step(timestep) != -1:
-        if robot.getTime() > 30.0:
+        if robot.getTime() > 50.0:
             break
             
         # 1. READ AND FILTER SENSORS
@@ -245,8 +264,9 @@ try:
         thrust = K_VERTICAL_THRUST + ((TARGET_ALTITUDE - pos[2]) * 20.0) - (v_z * 10.0)
 
         # 3. OUTER LOOP: ATTITUDE PID
-        target_roll = 0.0 #np.radians(10.0) if 2.0 < robot.getTime() < 10.0 else 0.0
-        target_pitch = 0.0
+        target_roll = np.radians(10.0) if 10.0 < robot.getTime() < 15.0 else 0.0
+        target_pitch = np.radians(10.0) if 10.0 < robot.getTime() < 15.0 else 0.0
+        target_yaw = np.radians(10.0) if 10.0 < robot.getTime() < 15.0 else 0.0
         
         roll_err = target_roll - roll
         pitch_err = target_pitch - pitch
