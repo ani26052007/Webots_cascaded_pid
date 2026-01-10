@@ -85,4 +85,9 @@ The repository tracks the incremental development of the control stack:
 - **DoM Logic**: Prevents "derivative kick" for smoother flight during aggressive maneuvers.
 - **Live Telemetry**: Uses `matplotlib` with `collections.deque` for high-efficiency real-time data visualization.
 
+#⚠️ Known Limitations & Future Work
+
+While the controller is fully autonomous, the following areas are identified for further tuning:
+- **Attitude Overshoot**: There is currently a 30-40° overshoot in the attitude loop during aggressive steps.
+- **Z-Axis Coupling**: Rapid changes in altitude (Z-velocity) currently induce minor coupling errors in the X and Y velocities. Current workaround: The outer Position Loop successfully dampens these errors over time.
 
