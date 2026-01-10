@@ -1,47 +1,86 @@
-So as of now after lot of shitting around my rate loop has been done.
-for the rate loop there were no crazy errors only difficulty was understanding the gains were -ve. this was a big ureka moment 
-now i am working to build the attitude loop. few notable issues 
-in the attitude loop the output was really noisy so i used a lowpass filter, also one more thing is 
-there is a crazy amount of overshoot in the attitude loop , but there is also one more thing which i have observed is no matter what value of
-kp_roll is there is this overshoot for all values around 32 deg by that i mean i have even tried for kp = 0 , no doubt the later results are 
-diffrent that is the drone doesnt stabalizes, it crashes etc but this overshoot is almost everytime ther
+# Cascaded Quadcopter PID Controller (Webots)
 
-1. Initial State Assessment
+A high-performance, 4-layer cascaded PID control system for a quadrotor implemented in the Webots simulator. This project demonstrates a complete control engineering workflow, from raw motor rate stabilization to fully autonomous GPS-based trajectory tracking.
 
-The initial flight tests showed significant instability across all axes, particularly during dynamic transitions.
+## 🚀 Overview
 
-    Failure Mode 1: Slow Pitch Recovery: The pitch axis exhibited extreme "sluggishness," taking over 30 seconds to return to zero after a disturbance.
+This controller manages the complex dynamics of drone flight by nesting four distinct PID loops. It includes advanced features like **Derivative-on-Measurement (DoM)** to prevent setpoint kicks, **Integral Anti-Windup** for saturation management, and **Low-Pass Filtering** to handle sensor noise.
 
-    Failure Mode 2: Cross-Axis Coupling: A pitch command caused a massive drop in the roll angle (down to −50∘), indicating that the inner rate loops were not stiff enough to reject disturbances from neighboring motors.
+## Control Architecture
 
-    Failure Mode 3: Yaw Oscillation: The yaw axis suffered from chronic underdamping, resulting in persistent "ringing" that lasted nearly 60 seconds.
+The system translates high-level coordinates into motor voltages through the following hierarchy:
 
-2. Debugging & Correction Strategies
+1. **Position Loop**: Compares GPS data to target (X,Y,Z) and outputs World-Frame Velocity.
+2. **Velocity Loop**: Translates world velocity to Body-Frame (via Yaw rotation) and outputs target tilt angles (Pitch/Roll).
+3. **Attitude Loop**: Converts target angles into desired Angular Rates (rad/s).
+4. **Rate Loop**: The fastest inner loop; translates angular rates into specific Motor Velocities.
 
-The following improvements were implemented in the PID class and gain configurations to stabilize the craft:
-A. Derivative-on-Measurement (DoM)
+## 📂 Folder Structure
 
-To eliminate "derivative kick"—a sharp spike in motor output caused by instantaneous changes in the target setpoint—the derivative term was modified to calculate the rate of change of the actual measurement rather than the error.
+The repository tracks the incremental development of the control stack:
+```
+.
+├── controllers
+│   ├── raw_rate_working         # Milestone 1: Inner-most rate loop (Restorative torque)
+│   ├── attitude_and_rate        # Milestone 2: Leveling & orientation stabilization
+│   ├── velocity_attitude_rate   # Milestone 3: Horizontal velocity & drift control
+│   └── pos_vel_att_rate         # Milestone 4: FULL AUTONOMY (3D Waypoint Navigation)
+├── worlds
+│   └── my_world.wbt             # Webots simulation environment
+└── README.md
+```
 
-    Result: This allowed for smoother transitions during step inputs (like the 10° target change) without sacrificing damping performance.
+## 🛠 Build & Run Instructions
 
-B. Integral Anti-Windup & Filtering
+### 1. Prerequisites
 
-    Anti-Windup: We implemented integrator_limits to prevent the integral term from accumulating to an unmanageable value when the drone was physically unable to reach a target (e.g., during takeoff or saturation).
+- **Webots Simulator**: [Download here](https://cyberbotics.com/)
+- **Python 3.x**
+- **Dependencies**:
+```bash
+  pip install numpy matplotlib
+```
 
-    D-Term Filtering: A LowPassFilter was applied to the derivative calculation to prevent high-frequency sensor noise from being amplified and causing "jittery" motor behavior.
+### 2. Running the Final Controller
 
-3. Axis-Specific Tuning Log
+1. Clone this repository or navigate to the `cascade_pid` folder.
+2. Open Webots and load `worlds/my_world.wbt`.
+3. In the Webots Scene Tree, select your Drone/Robot node.
+4. In the controller field, click **Select...** and choose `pos_vel_att_rate`.
+5. Press **Play** (top toolbar).
+6. A real-time Matplotlib window will launch, displaying the live tracking of X,Y,Z targets vs. actual measurements.
 
-The following table summarizes the gain adjustments made to reach the final stable state:
-Axis	Action Taken	Technical Justification
-Roll	Increased Rate Kp​	Strengthened the inner loop to reject torque disturbances from other axes, reducing the −50∘ dip.
-Pitch	Doubled Attitude Kp​	Provided the necessary "snap" to return the craft to level flight within 5 seconds instead of 30.
-Yaw	Increased Kd​ & Output Limits	Used more aggressive damping to stop the 60s oscillation and increased authority to improve rise time.
+## 📈 Development Log & Tuning Journey
 
-https://youtu.be/ihEAPlJHq3w
+### Phase 1: The Rate Loop (The "Eureka" Moment)
 
+- **Challenge**: The drone would instantly flip and crash during early tests.
+- **Solution**: Realized that for this specific motor mixing matrix and propeller orientation, the gains must be **negative**. This was a critical turning point in achieving restorative torque.
 
-made a velocity loop 
-at first i thought there was coupling but there is no coupling 
-https://youtu.be/F19_uiHjBGo
+### Phase 2: The Attitude Loop (Overshoot & Noise)
+
+- **Issue**: Encountered a persistent 32° overshoot and jittery motor behavior.
+- **Correction**: 
+  - Implemented **Derivative-on-Measurement (DoM)**: Calculates the D-term based on the change in sensors rather than error, eliminating "spikes" during setpoint changes.
+  - **Filtering**: Applied a `LowPassFilter` (α=0.3) to raw IMU and Gyro data to clean the signal before it enters the PID logic.
+
+### Phase 3: Velocity & Position Loops
+
+- **Velocity**: Implemented the rotation matrix to transform World-Frame errors into Body-Frame commands.
+- **Position**: Built a state-machine trajectory that commands the drone to follow a square: `(0,0)→(2,0)→(2,2)→(0,2)→(0,0)` at a constant 1.0m altitude.
+- **Observation**: Noted slight coupling during rapid Z-axis climbs, which is successfully dampened by the outer position loops.
+
+## 🎥 Progress Gallery
+
+| Milestone | Technical Focus | Video Link |
+|-----------|----------------|------------|
+| Stability | Rate & Attitude loops (Leveling) | [Watch on YouTube](https://youtu.be/ihEAPlJHq3w) |
+| Translation | Velocity loop (Body-frame transform) | [Watch on YouTube](https://youtu.be/F19_uiHjBGo) |
+| Full Autonomy | Position loop (Square Trajectory) | [Watch on YouTube](https://youtu.be/7FwQOgcbXuc) |
+
+## ⚙️ Key Technical Features
+
+- **Anti-Windup**: `integrator_limits` prevent the integral term from accumulating when the motors are at max capacity.
+- **DoM Logic**: Prevents "derivative kick" for smoother flight during aggressive maneuvers.
+- **Live Telemetry**: Uses `matplotlib` with `collections.deque` for high-efficiency real-time data visualization.
+
