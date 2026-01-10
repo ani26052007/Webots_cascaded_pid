@@ -21,6 +21,7 @@ The repository tracks the incremental development of the control stack:
 ```
 .
 ├── controllers
+|   ├──  basic_altitude_og_insp        # understood how the pre build controller works
 │   ├── raw_rate_working         # Milestone 1: Inner-most rate loop (Restorative torque)
 │   ├── attitude_and_rate        # Milestone 2: Leveling & orientation stabilization
 │   ├── velocity_attitude_rate   # Milestone 3: Horizontal velocity & drift control
@@ -83,4 +84,5 @@ The repository tracks the incremental development of the control stack:
 - **Anti-Windup**: `integrator_limits` prevent the integral term from accumulating when the motors are at max capacity.
 - **DoM Logic**: Prevents "derivative kick" for smoother flight during aggressive maneuvers.
 - **Live Telemetry**: Uses `matplotlib` with `collections.deque` for high-efficiency real-time data visualization.
+
 
