@@ -21,12 +21,12 @@ class LowPassFilter:
 
 # ---------------- IMPROVED PID CLASS ----------------
 class PID:
-    def __init__(self, kp, ki, kd,beta = None, output_limits=None, integrator_limits=None, 
+    def __init__(self, kp, ki, kd, beta=None, output_limits=None, integrator_limits=None, 
                  derivative_on_measurement=False):
         self.kp = kp
         self.ki = ki
         self.kd = kd
-        self.beta = beta
+        self.beta = beta if beta else 0.3
         self.output_limits = output_limits
         self.integrator_limits = integrator_limits
         self.derivative_on_measurement = derivative_on_measurement
@@ -50,17 +50,15 @@ class PID:
                                    self.integrator_limits[1])
         i = self.ki * self.integral
         
-        # Derivative term - CRITICAL IMPROVEMENT
+        # Derivative term
         if self.derivative_on_measurement and measurement is not None:
-            # Use derivative of MEASUREMENT (not error) to avoid derivative kick
             if self.prev_measurement is not None and dt > 0:
                 d_raw = -self.kd * (measurement - self.prev_measurement) / dt
-                d = self.d_filter.update(d_raw)  # Filter to reduce noise
+                d = self.d_filter.update(d_raw)
             else:
                 d = 0.0
             self.prev_measurement = measurement
         else:
-            # Traditional derivative on error
             if dt > 0:
                 d_raw = self.kd * (error - self.prev_error) / dt
                 d = self.d_filter.update(d_raw)
@@ -82,38 +80,39 @@ class PID:
         self.prev_measurement = None
         self.d_filter.reset()
 
-# ---------------- ATTITUDE PLOTTING CLASS ----------------
-class AttitudePlot:
+# ---------------- VELOCITY PLOTTING CLASS ----------------
+class VelocityPlot:
     def __init__(self, dt, window=10.0):
         self.dt = dt
         self.max_len = int(window / dt)
         self.t_live = deque(maxlen=self.max_len)
         
-        self.angles = {ax: {'target': deque(maxlen=self.max_len), 
-                            'meas': deque(maxlen=self.max_len)} 
-                      for ax in ['roll', 'pitch', 'yaw']}
+        self.velocities = {ax: {'target': deque(maxlen=self.max_len), 
+                               'meas': deque(maxlen=self.max_len)} 
+                          for ax in ['vx', 'vy', 'vz']}
         
         self.full_t = []
         self.full_data = {ax: {'target': [], 'meas': []} 
-                         for ax in ['roll', 'pitch', 'yaw']}
+                         for ax in ['vx', 'vy', 'vz']}
 
         self.fig, self.ax = plt.subplots(3, 1, figsize=(10, 8), sharex=True)
         self.lines = {}
         colors = ['r', 'g', 'b']
+        labels = ['X (East)', 'Y (North)', 'Z (Up)']
         
-        for i, axis in enumerate(['roll', 'pitch', 'yaw']):
+        for i, (axis, label) in enumerate(zip(['vx', 'vy', 'vz'], labels)):
             self.lines[axis+'_target'], = self.ax[i].plot(
-                [], [], colors[i]+'--', linewidth=2, label=f'Target {axis}°')
+                [], [], colors[i]+'--', linewidth=2, label=f'Target {label}')
             self.lines[axis+'_meas'], = self.ax[i].plot(
-                [], [], colors[i]+'-', linewidth=1.5, label=f'Actual {axis}°')
+                [], [], colors[i]+'-', linewidth=1.5, label=f'Actual {label}')
             
             self.ax[i].legend(loc='upper right')
-            self.ax[i].set_ylabel('Degrees (°)')
+            self.ax[i].set_ylabel('Velocity (m/s)')
             self.ax[i].grid(True, alpha=0.3)
         
-        self.ax[0].set_title('Roll Angle Tracking')
-        self.ax[1].set_title('Pitch Angle Tracking')
-        self.ax[2].set_title('Yaw Angle Tracking')
+        self.ax[0].set_title('X Velocity (East)')
+        self.ax[1].set_title('Y Velocity (North)')
+        self.ax[2].set_title('Z Velocity (Up)')
         self.ax[2].set_xlabel('Time (s)')
         
         plt.tight_layout()
@@ -121,22 +120,19 @@ class AttitudePlot:
         plt.show()
         self.time = 0.0
 
-    def update(self, target_rpy, meas_rpy):
+    def update(self, target_vel, meas_vel):
         self.time += self.dt
         self.t_live.append(self.time)
         self.full_t.append(self.time)
         
-        for axis in ['roll', 'pitch', 'yaw']:
-            t_deg = np.degrees(target_rpy[axis])
-            m_deg = np.degrees(meas_rpy[axis])
+        for axis in ['vx', 'vy', 'vz']:
+            self.velocities[axis]['target'].append(target_vel[axis])
+            self.velocities[axis]['meas'].append(meas_vel[axis])
+            self.full_data[axis]['target'].append(target_vel[axis])
+            self.full_data[axis]['meas'].append(meas_vel[axis])
             
-            self.angles[axis]['target'].append(t_deg)
-            self.angles[axis]['meas'].append(m_deg)
-            self.full_data[axis]['target'].append(t_deg)
-            self.full_data[axis]['meas'].append(m_deg)
-            
-            self.lines[axis+'_target'].set_data(self.t_live, self.angles[axis]['target'])
-            self.lines[axis+'_meas'].set_data(self.t_live, self.angles[axis]['meas'])
+            self.lines[axis+'_target'].set_data(self.t_live, self.velocities[axis]['target'])
+            self.lines[axis+'_meas'].set_data(self.t_live, self.velocities[axis]['meas'])
             
         for a in self.ax:
             a.relim()
@@ -147,13 +143,14 @@ class AttitudePlot:
         plt.ioff()
         plt.close(self.fig)
         fig, axes = plt.subplots(3, 1, figsize=(12, 10), sharex=True)
-        for i, axis in enumerate(['roll', 'pitch', 'yaw']):
+        labels = ['X (East)', 'Y (North)', 'Z (Up)']
+        for i, (axis, label) in enumerate(zip(['vx', 'vy', 'vz'], labels)):
             axes[i].plot(self.full_t, self.full_data[axis]['target'], 
                         'k--', linewidth=2, label='Target')
             axes[i].plot(self.full_t, self.full_data[axis]['meas'], 
                         label='Measured', linewidth=1.5)
-            axes[i].set_title(f"Final {axis.capitalize()} Angle Tracking")
-            axes[i].set_ylabel("Degrees")
+            axes[i].set_title(f"Final {label} Velocity Tracking")
+            axes[i].set_ylabel("Velocity (m/s)")
             axes[i].set_xlabel("Time (s)")
             axes[i].legend()
             axes[i].grid(True, alpha=0.3)
@@ -185,48 +182,73 @@ yaw_filter = LowPassFilter(alpha=0.3)
 
 # ---------------- CASCADED PID CONFIGURATION ----------------
 
-# 1. INNER RATE LOOP - Keep your working gains
+# 1. INNER RATE LOOP - Your working gains
 RATE_LIMITS = (-100, 100)
 INT_LIMITS = (-5, 5)
-pid_roll_rate  = PID(-1.5, -0.05, -0.15,0.3, RATE_LIMITS, INT_LIMITS)
-pid_pitch_rate = PID(-1.5, -0.05, -0.15,0.3, RATE_LIMITS, INT_LIMITS)
-pid_yaw_rate   = PID(0.8, 0.02, 0.1,0.3, RATE_LIMITS, INT_LIMITS)
+pid_roll_rate  = PID(-1.5, -0.05, -0.15, 0.3, RATE_LIMITS, INT_LIMITS)
+pid_pitch_rate = PID(-1.5, -0.05, -0.15, 0.3, RATE_LIMITS, INT_LIMITS)
+pid_yaw_rate   = PID(0.8, 0.02, 0.1, 0.3, RATE_LIMITS, INT_LIMITS)
 
-# 2. ATTITUDE LOOP 
-# CONSERVATIVE STARTING POINT:
+# 2. ATTITUDE LOOP - Your tuned gains
 pid_att_roll  = PID(
-    kp=1.5,              # Increased for faster response
-    ki=0.3,              # Small integral to eliminate steady-state error
-    kd=0.6,              # Increased damping to prevent overshoot
-    beta = 0.5,
-    output_limits=(-0.8, 0.8),  # Slightly higher rate commands
-    integrator_limits=(-0.2, 0.2),  # Prevent integral windup
+    kp=1.5, ki=0.3, kd=0.6, beta=0.5,
+    output_limits=(-0.8, 0.8),
+    integrator_limits=(-0.2, 0.2),
     derivative_on_measurement=False
 )
 
 pid_att_pitch = PID(
-    kp=5,          # more restoring torque
-    ki=0.1,
-    kd=0.2,          # less damping
-    beta = 0.7,
+    kp=5, ki=0.1, kd=0.2, beta=0.7,
     output_limits=(-0.8, 0.8),
     integrator_limits=(-0.2, 0.2),
     derivative_on_measurement=True
 )
 
 pid_att_yaw = PID(
-    kp=3,              # Increased for better yaw tracking
-    ki=0.05,              # Small integral for yaw drift
-    kd=1.2,             # More damping for yaw
-    beta = 0.6,
+    kp=3, ki=0.05, kd=1.2, beta=0.6,
     output_limits=(-0.5, 0.5),
     integrator_limits=(-0.1, 0.1),
+    derivative_on_measurement=True
+)
+
+# 3. VELOCITY LOOP - CONSERVATIVE STARTING GAINS
+# Start with ONLY vertical velocity, tune X and Y after
+pid_vel_x = PID(
+    kp=8.5,              # Increased from 7.0 (X is stable, can push harder)
+    ki=0.45,             # Slightly increased for better steady-state
+    kd=2.8,              # Increased for better damping at higher Kp
+    beta=0.35,           # Less filtering for faster response
+    output_limits=(-0.5, 0.5),  # ~29° max tilt
+    integrator_limits=(-0.06, 0.06),  # Tighter to prevent windup
+    derivative_on_measurement=True
+)
+
+pid_vel_y = PID(
+    kp=8.5,              # More conservative than X (Y still has issues)
+    ki=0.35,             
+    kd=2.5,              # Much higher damping for Y-axis
+    beta=0.35,
+    output_limits=(-0.5, 0.5),
+    integrator_limits=(-0.06, 0.06),
+    derivative_on_measurement=True
+)
+
+pid_vel_z = PID(
+    kp=20.0,             # Keep - working well
+    ki=3.0,              # Keep - working well
+    kd=10.0,             # Keep - working well
+    beta=0.5,
+    output_limits=(-30, 30),
+    integrator_limits=(-5, 5),
     derivative_on_measurement=True
 )
 
 # ---------------- CONSTANTS ----------------
 TARGET_ALTITUDE = 1.0
 K_VERTICAL_THRUST = 68.5
+DRONE_MASS = 1.3  # kg, adjust to your drone
+g = 9.81
+
 MIXING_MATRIX = np.array([
     [1, -1,  1, -1], 
     [1,  1,  1,  1], 
@@ -235,13 +257,15 @@ MIXING_MATRIX = np.array([
 ])
 MOTOR_DIRECTIONS = np.array([1, -1, -1, 1])
 
-plotter = AttitudePlot(dt)
-prev_z = 0.0
+plotter = VelocityPlot(dt)
 
+# Velocity storage
+velocity = {'x': 0.0, 'y': 0.0, 'z': 0.0}
 
 # ---------------- MAIN LOOP ----------------
-print("Starting flight simulation with improved PID...")
-print("Using derivative-on-measurement to prevent derivative kick")
+print("Starting velocity control simulation...")
+print("Phase 1: Hover and tune Z velocity")
+print("Phase 2: Test X/Y velocity after Z is stable")
 print("=" * 60)
 
 try:
@@ -258,16 +282,87 @@ try:
         pitch = pitch_filter.update(pitch_raw)
         yaw = yaw_filter.update(yaw_raw)
 
-        # 2. ALTITUDE CONTROL
-        v_z = (pos[2] - prev_z) / dt
-        prev_z = pos[2]
-        thrust = K_VERTICAL_THRUST + ((TARGET_ALTITUDE - pos[2]) * 20.0) - (v_z * 10.0)
+        # 2. GET VELOCITIES (directly from GPS - much better than differentiation!)
+        gps_speed_vector = gps.getSpeedVector()
+        velocity['x'] = gps_speed_vector[0]  # East
+        velocity['y'] = gps_speed_vector[1]  # North
+        velocity['z'] = gps_speed_vector[2]  # Up
 
-        # 3. OUTER LOOP: ATTITUDE PID
-        target_roll = np.radians(10.0) if 10.0 < robot.getTime() < 15.0 else 0.0
-        target_pitch = np.radians(10.0) if 10.0 < robot.getTime() < 15.0 else 0.0
-        target_yaw = np.radians(10.0) if 10.0 < robot.getTime() < 15.0 else 0.0
+        # 3. VELOCITY TARGETS (Test sequence)
+        time = robot.getTime()
         
+        # PHASE 1: Pure Z-axis (0-10s) - Verify altitude hold works
+        if time < 10.0:
+            target_vx, target_vy, target_vz = 0.0, 0.0, 0.0
+            phase = "HOVER"
+        
+        # PHASE 2: X-axis only (10-20s) - Tune X independently
+        elif 10.0 <= time < 15.0:
+            target_vx, target_vy, target_vz = 1.0, 0.0, 0.0
+            phase = "X_STEP"
+        elif 15.0 <= time < 20.0:
+            target_vx, target_vy, target_vz = 0.0, 0.0, 0.0
+            phase = "X_RETURN"
+        
+        # PHASE 3: Y-axis only (20-30s) - Tune Y independently
+        elif 20.0 <= time < 25.0:
+            target_vx, target_vy, target_vz = 0.0, 1.0, 0.0
+            phase = "Y_STEP"
+        elif 25.0 <= time < 30.0:
+            target_vx, target_vy, target_vz = 0.0, 0.0, 0.0
+            phase = "Y_RETURN"
+        
+        # PHASE 4: Combined XY (30-40s) - Test coupling
+        elif 30.0 <= time < 35.0:
+            target_vx, target_vy, target_vz = 0.7, 0.7, 0.0
+            phase = "XY_DIAGONAL"
+        elif 35.0 <= time < 40.0:
+            target_vx, target_vy, target_vz = 0.0, 0.0, 0.0
+            phase = "XY_RETURN"
+        
+        # PHASE 5: Z movement (40-50s) - Test altitude changes
+        elif 40.0 <= time < 45.0:
+            target_vx, target_vy, target_vz = 0.0, 0.0, 0.5
+            phase = "Z_CLIMB"
+        elif 45.0 <= time < 50.0:
+            target_vx, target_vy, target_vz = 0.0, 0.0, -0.3
+            phase = "Z_DESCEND"
+        else:
+            target_vx, target_vy, target_vz = 0.0, 0.0, 0.0
+            phase = "FINAL_HOVER"
+        
+
+        # 4. VELOCITY LOOP (OUTER MOST LOOP)
+        # Calculate velocity errors in world frame
+        e_vx_world = target_vx - velocity['x']
+        e_vy_world = target_vy - velocity['y']
+        e_vz = target_vz - velocity['z']
+        
+        # Convert horizontal velocity errors to body frame (only need yaw!)
+        cy = np.cos(yaw)
+        sy = np.sin(yaw)
+        
+        e_vx_body = cy * e_vx_world + sy * e_vy_world
+        e_vy_body = -sy * e_vx_world + cy * e_vy_world
+        
+        # Run velocity PIDs (output = desired accelerations)
+        ax_body = pid_vel_x.update(e_vx_body, dt, measurement=velocity['x'])
+        ay_body = pid_vel_y.update(e_vy_body, dt, measurement=velocity['y'])
+        az = pid_vel_z.update(e_vz, dt, measurement=velocity['z'])
+        
+        # Altitude: adjust base thrust
+        thrust = K_VERTICAL_THRUST + DRONE_MASS * az
+        
+        # Convert desired accelerations to desired angles
+        # For small angles: tan(θ) ≈ θ ≈ a/g
+        target_pitch = np.arctan2(ax_body, g) 
+        target_roll = np.arctan2(-ay_body, g)
+        
+        
+        # For now, keep yaw at 0 (tune yaw velocity later if needed)
+        target_yaw = 0.0
+
+        # 5. ATTITUDE LOOP
         roll_err = target_roll - roll
         pitch_err = target_pitch - pitch
         yaw_err = target_yaw - yaw
@@ -278,40 +373,41 @@ try:
         while yaw_err < -np.pi:
             yaw_err += 2 * np.pi
 
-        # IMPORTANT: Pass measurement to PID for derivative-on-measurement
         des_rates = {
             'roll':  pid_att_roll.update(roll_err, dt, measurement=roll),
             'pitch': pid_att_pitch.update(pitch_err, dt, measurement=pitch),
             'yaw':   pid_att_yaw.update(yaw_err, dt)
         }
 
-        # 4. INNER LOOP: RATE PID
+        # 6. RATE LOOP (INNER MOST LOOP)
         u_roll  = pid_roll_rate.update(des_rates['roll'] - r_rate, dt)
         u_pitch = pid_pitch_rate.update(des_rates['pitch'] - p_rate, dt)
         u_yaw   = pid_yaw_rate.update(des_rates['yaw'] - y_rate, dt)
 
-        # 5. MIXER & OUTPUT
+        # 7. MIXER & OUTPUT
         control_vector = np.array([thrust, u_roll, u_pitch, u_yaw])
         motor_velocities = (MIXING_MATRIX @ control_vector) * MOTOR_DIRECTIONS
         
         for i, m in enumerate(motors):
             m.setVelocity(np.clip(motor_velocities[i], -576, 576))
 
-        # 6. UPDATE PLOTS
+        # 8. UPDATE PLOTS
         plotter.update(
-            {'roll': target_roll, 'pitch': target_pitch, 'yaw': target_yaw}, 
-            {'roll': roll, 'pitch': pitch, 'yaw': yaw}
+            {'vx': target_vx, 'vy': target_vy, 'vz': target_vz}, 
+            {'vx': velocity['x'], 'vy': velocity['y'], 'vz': velocity['z']}
         )
         
-        # Print diagnostics
-        if abs(robot.getTime() % 2.0) < dt:
-            print(f"t={robot.getTime():.1f}s | "
-                  f"Roll: {np.degrees(roll):6.2f}° (tgt: {np.degrees(target_roll):5.2f}°, err: {np.degrees(roll_err):6.2f}°) | "
-                  f"Pitch: {np.degrees(pitch):6.2f}° | "
-                  f"Alt: {pos[2]:.2f}m")
-
+        # Enhanced diagnostics
+        if abs(time % 1.0) < dt:  # Print every 1 second
+            print(f"[{phase:12s}] t={time:4.1f}s | "
+                  f"Vx: {velocity['x']:6.3f} → {target_vx:5.2f} (err: {target_vx - velocity['x']:+6.3f}) | "
+                  f"Vy: {velocity['y']:6.3f} → {target_vy:5.2f} (err: {target_vy - velocity['y']:+6.3f}) | "
+                  f"Vz: {velocity['z']:6.3f} → {target_vz:5.2f} (err: {target_vz - velocity['z']:+6.3f}) | "
+                  f"Alt: {pos[2]:.2f}m | "
+                  f"R:{np.degrees(roll):+5.1f}° P:{np.degrees(pitch):+5.1f}°")
+        
 except KeyboardInterrupt:
     print("\nSimulation interrupted by user")
 
-print("\nShowing final results...")
+print("\nShowing final velocity results...")
 plotter.show_final()

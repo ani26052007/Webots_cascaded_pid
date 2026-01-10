@@ -40,3 +40,8 @@ Pitch	Doubled Attitude Kp​	Provided the necessary "snap" to return the craft t
 Yaw	Increased Kd​ & Output Limits	Used more aggressive damping to stop the 60s oscillation and increased authority to improve rise time.
 
 https://youtu.be/ihEAPlJHq3w
+
+
+made a velocity loop 
+at first i thought there was coupling but there is no coupling 
+https://youtu.be/F19_uiHjBGo
